@@ -1,0 +1,184 @@
+import tkinter as tk
+from tkinter import scrolledtext, messagebox
+from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives.asymmetric import rsa, padding
+from cryptography.hazmat.primitives import serialization, hashes
+import os
+
+# === AES SETUP ===
+
+# Generates a new AES key and saves it to a file named "aes.key".
+def generate_aes_key():
+    key = Fernet.generate_key()
+    with open("aes.key", "wb") as f:
+        f.write(key)
+
+# Loads the AES key from the "aes.key" file.
+def load_aes_key():
+    return open("aes.key", "rb").read()
+
+# Encrypts a message using AES encryption with the loaded key.
+def encrypt_aes_message(message):
+    key = load_aes_key()
+    f = Fernet(key)
+    return f.encrypt(message.encode())
+
+# Decrypts an encrypted message using AES decryption with the loaded key.
+def decrypt_aes_message(encrypted):
+    key = load_aes_key()
+    f = Fernet(key)
+    return f.decrypt(encrypted).decode()
+
+# === RSA SETUP ===
+
+# Generates a new pair of RSA keys (private and public) and saves them to files.
+def generate_rsa_keys():
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    public_key = private_key.public_key()
+
+    with open("rsa_private.pem", "wb") as f:
+        f.write(private_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption()))
+
+    with open("rsa_public.pem", "wb") as f:
+        f.write(public_key.public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo))
+
+# Loads the RSA private and public keys from their respective files.
+def load_rsa_keys():
+    with open("rsa_private.pem", "rb") as f:
+        private_key = serialization.load_pem_private_key(f.read(), password=None)
+    with open("rsa_public.pem", "rb") as f:
+        public_key = serialization.load_pem_public_key(f.read())
+    return private_key, public_key
+
+# Encrypts a message using RSA encryption with the provided public key.
+def encrypt_rsa(message, public_key):
+    return public_key.encrypt(
+        message.encode(),
+        padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()), algorithm=hashes.SHA256(), label=None)
+    )
+
+# Decrypts a ciphertext using RSA decryption with the provided private key.
+def decrypt_rsa(ciphertext, private_key):
+    return private_key.decrypt(
+        ciphertext,
+        padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()), algorithm=hashes.SHA256(), label=None)
+    ).decode()
+
+# === GUI ===
+
+class CryptoApp:
+    def __init__(self, master):
+        self.master = master
+        master.title("AES & RSA Encryption Tool")
+        master.geometry("600x730")
+        master.configure(bg="black")
+
+        self.mode = None
+
+        label_style = {"font": ("Arial", 12), "bg": "black", "fg": "red"}
+        section_title_style = {"font": ("Arial", 12, "bold"), "bg": "black", "fg": "red"}
+
+        self.intro_label = tk.Label(master, text="Select encryption mode:", **label_style)
+        self.intro_label.pack(pady=10)
+
+        self.mode_frame = tk.Frame(master, bg="black")
+        self.mode_frame.pack(pady=5)
+        tk.Button(self.mode_frame, text="Use AES", width=20, bg="red", fg="white", command=self.activate_aes).pack(side="left", padx=10)
+        tk.Button(self.mode_frame, text="Use RSA", width=20, bg="red", fg="white", command=self.activate_rsa).pack(side="right", padx=10)
+
+        self.switch_btn = tk.Button(master, text="Switch Mode", width=20, bg="white", fg="black", command=self.switch_mode)
+        self.switch_btn.pack(pady=10)
+
+        self.current_mode_label = tk.Label(master, text="Current Mode: None", font=("Arial", 12, "italic"), bg="black", fg="white")
+        self.current_mode_label.pack(pady=5)
+
+        self.message_label = tk.Label(master, text="Enter your message:", **label_style)
+        self.message_label.pack(pady=5)
+        self.text_entry = scrolledtext.ScrolledText(master, height=5, width=70, bg="black", fg="white", insertbackground="red")
+        self.text_entry.pack(pady=5)
+
+        self.encrypt_btn = tk.Button(master, text="Encrypt", width=20, bg="red", fg="white", command=self.encrypt)
+        self.decrypt_btn = tk.Button(master, text="Decrypt", width=20, bg="red", fg="white", command=self.decrypt)
+        self.encrypt_btn.pack(pady=2)
+        self.decrypt_btn.pack(pady=2)
+
+        self.output_label = tk.Label(master, text="Output:", **label_style)
+        self.output_label.pack(pady=5)
+        self.output = scrolledtext.ScrolledText(master, height=5, width=70, bg="black", fg="white", insertbackground="red")
+        self.output.pack(pady=5)
+
+        # Generate keys if they do not exist
+        if not os.path.exists("aes.key"):
+            generate_aes_key()
+        if not os.path.exists("rsa_private.pem") or not os.path.exists("rsa_public.pem"):
+            generate_rsa_keys()
+
+    # Updates the label displaying the current encryption mode.
+    def update_mode_label(self):
+        self.current_mode_label.config(text=f"Current Mode: {self.mode}")
+
+    # Activates AES mode for encryption/decryption.
+    def activate_aes(self):
+        self.mode = "AES"
+        self.update_mode_label()
+
+    # Activates RSA mode for encryption/decryption.
+    def activate_rsa(self):
+        self.mode = "RSA"
+        self.update_mode_label()
+
+    # Switches between AES and RSA modes.
+    def switch_mode(self):
+        if self.mode == "AES":
+            self.activate_rsa()
+        elif self.mode == "RSA":
+            self.activate_aes()
+
+    # Encrypts the message based on the selected mode (AES or RSA).
+    def encrypt(self):
+        if self.mode == "AES":
+            message = self.text_entry.get("1.0", tk.END).strip()
+            encrypted = encrypt_aes_message(message)
+            self.output.delete("1.0", tk.END)
+            self.output.insert(tk.END, encrypted.decode())
+        elif self.mode == "RSA":
+            message = self.text_entry.get("1.0", tk.END).strip()
+            _, public_key = load_rsa_keys()
+            encrypted = encrypt_rsa(message, public_key)
+            self.output.delete("1.0", tk.END)
+            self.output.insert(tk.END, encrypted.hex())
+        else:
+            messagebox.showwarning("Mode Not Selected", "Please select AES or RSA mode first.")
+
+    # Decrypts the message based on the selected mode (AES or RSA).
+    def decrypt(self):
+        if self.mode == "AES":
+            encrypted = self.text_entry.get("1.0", tk.END).strip().encode()
+            try:
+                decrypted = decrypt_aes_message(encrypted)
+                self.output.delete("1.0", tk.END)
+                self.output.insert(tk.END, decrypted)
+            except Exception as e:
+                messagebox.showerror("AES Decryption Error", str(e))
+        elif self.mode == "RSA":
+            ciphertext_hex = self.text_entry.get("1.0", tk.END).strip()
+            private_key, _ = load_rsa_keys()
+            try:
+                decrypted = decrypt_rsa(bytes.fromhex(ciphertext_hex), private_key)
+                self.output.delete("1.0", tk.END)
+                self.output.insert(tk.END, decrypted)
+            except Exception as e:
+                messagebox.showerror("RSA Decryption Error", str(e))
+        else:
+            messagebox.showwarning("Mode Not Selected", "Please select AES or RSA mode first.")
+
+# Run the GUI
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = CryptoApp(root)
+    root.mainloop()
